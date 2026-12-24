@@ -830,8 +830,9 @@ typedef NS_ENUM(NSInteger, HAViewSlide) {
 #pragma mark - Item Height
 
 /// Compute the preferred height for an item given its width (used by both flow and columnar layouts)
-/// HA sections layout row unit height (matches web UI ~56px per row unit).
-static const CGFloat kRowUnitHeight = 56.0;
+/// Sections layout row unit height: one row is as tall as a plain tile, so cards
+/// with explicit rows line up with the tiles in the columns next to them.
+static const CGFloat kRowUnitHeight = 72.0;
 
 - (CGFloat)heightForItemAtIndexPath:(NSIndexPath *)indexPath itemWidth:(CGFloat)itemWidth {
     HADashboardConfigItem *item = [self itemAtIndexPath:indexPath];
@@ -962,7 +963,9 @@ static const CGFloat kRowUnitHeight = 56.0;
     if (item.rowSpan > 0) {
         CGFloat interItemSpacing = 6.0;
         CGFloat rowSpanHeight = (item.rowSpan * kRowUnitHeight) + ((item.rowSpan - 1) * interItemSpacing) + headingExtra;
-        height = MAX(height, rowSpanHeight);
+        // The gauge scales with its cell, so explicit rows may also make it smaller.
+        BOOL scales = [item.cardType isEqualToString:@"thermostat"];
+        height = scales ? rowSpanHeight : MAX(height, rowSpanHeight);
     }
     return height + fallbackBadgeExtra;
 }
