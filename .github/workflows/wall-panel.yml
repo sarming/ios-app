@@ -1,0 +1,78 @@
+name: Wall panel IPA
+
+# Compiles the iOS 9 executables from this branch and puts them into the
+# official IPA of the same version. The result has an ad-hoc signature, so it needs a
+# jailbreak with AppSync Unified.
+
+on:
+  push:
+    branches: [wall-panel]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM: ha-dashboard/ios-app
+  UPSTREAM_VERSION: v1.4.2
+  STUBS_SHA256: 7b89a8882d60246b0ba53ed4a61363a0cbcad648e5b36874940bf4ee400c2dfc
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          echo "XCODE_PATH=$XCODE" >> "$GITHUB_ENV"
+
+      - name: Download the iOS 9 SDK stubs and the official IPA
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release download xcode13-sdk-stubs-v1 --repo "$UPSTREAM" --pattern iPhoneOS-armv7-stubs.tar.gz
+          echo "$STUBS_SHA256  iPhoneOS-armv7-stubs.tar.gz" | shasum -a 256 -c -
+          tar xzf iPhoneOS-armv7-stubs.tar.gz
+          echo "XCODE13_SDK_PATH=$RUNNER_TEMP/iPhoneOS.sdk" >> "$GITHUB_ENV"
+          gh release download "$UPSTREAM_VERSION" --repo "$UPSTREAM" --pattern HADashboard-universal.ipa
+
+      - name: Compile armv7 and arm64
+        env:
+          HADASHBOARD_SLICES_ONLY: YES
+        run: scripts/build.sh device
+
+      - name: Replace the executable and sign
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ipa"
+          cd "$RUNNER_TEMP/ipa"
+          unzip -q ../HADashboard-universal.ipa
+          APP="Payload/HA Dashboard.app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = "${UPSTREAM_VERSION#v}"
+          test -f "$APP/HA Dashboard"
+          # Without application-identifier the app can't keep its login in the keychain.
+          codesign -d --entitlements :- "$APP/HA Dashboard" > "$RUNNER_TEMP/entitlements.plist"
+          grep -q application-identifier "$RUNNER_TEMP/entitlements.plist"
+          cp "$GITHUB_WORKSPACE/build/universal/universal-thin" "$APP/HA Dashboard"
+          chmod 755 "$APP/HA Dashboard"
+          rm -rf "$APP/_CodeSignature" "$APP/embedded.mobileprovision"
+          # iOS 9 reads only SHA-1 digests.
+          codesign --force --sign - --digest-algorithm=sha1,sha256 \
+            --entitlements "$RUNNER_TEMP/entitlements.plist" --timestamp=none "$APP"
+          codesign --verify --deep --strict "$APP"
+          python3 -I "$GITHUB_WORKSPACE/scripts/check_code_digests.py" "$APP/HA Dashboard" armv7 arm64
+          zip -qry "$GITHUB_WORKSPACE/HADashboard-wall-panel.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HADashboard-wall-panel
+          path: HADashboard-wall-panel.ipa
+          if-no-files-found: error
