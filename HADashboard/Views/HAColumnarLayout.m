@@ -24,6 +24,16 @@
     return self;
 }
 
+/// Like HA's CSS grid, cards in one row end level: shorter ones grow to the tallest.
+- (void)stretchRow:(NSMutableArray<UICollectionViewLayoutAttributes *> *)row toHeight:(CGFloat)height {
+    for (UICollectionViewLayoutAttributes *attr in row) {
+        CGRect frame = attr.frame;
+        frame.size.height = height;
+        attr.frame = frame;
+    }
+    [row removeAllObjects];
+}
+
 - (void)prepareLayout {
     [super prepareLayout];
 
@@ -160,6 +170,7 @@
             NSInteger rowUsed = 0;     // sub-grid columns consumed in current row
             CGFloat rowStartY = columnY;
             CGFloat rowMaxHeight = 0;  // tallest item in current row
+            NSMutableArray<UICollectionViewLayoutAttributes *> *rowAttributes = [NSMutableArray array];
 
             BOOL canQueryHeading = [self.delegate respondsToSelector:@selector(collectionView:layout:isHeadingItemAtIndexPath:)];
             BOOL lastRowWasHeading = NO;
@@ -179,6 +190,7 @@
 
                 // Check if this item fits in the current row
                 if (rowUsed > 0 && rowUsed + gridCols > subGridColumns) {
+                    [self stretchRow:rowAttributes toHeight:rowMaxHeight];
                     // Start a new row — skip spacing after heading rows
                     CGFloat rowGap = lastRowWasHeading ? 0 : self.interItemSpacing;
                     columnY = rowStartY + rowMaxHeight + rowGap;
@@ -210,12 +222,15 @@
                 [self.itemAttributes addObject:attr];
                 self.itemAttributesByIndexPath[indexPath] = attr;
 
+                if (!isHeading) [rowAttributes addObject:attr];
+
                 rowUsed += gridCols;
                 if (itemHeight > rowMaxHeight) rowMaxHeight = itemHeight;
                 lastRowWasHeading = isHeading;
             }
 
             // Finalize the last row
+            [self stretchRow:rowAttributes toHeight:rowMaxHeight];
             if (rowMaxHeight > 0) {
                 columnY = rowStartY + rowMaxHeight + self.interItemSpacing;
             }

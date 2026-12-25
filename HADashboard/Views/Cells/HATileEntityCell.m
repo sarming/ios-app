@@ -35,6 +35,7 @@
 @property (nonatomic, strong) NSLayoutConstraint *nameBottomConstraint;
 /// Height below the main area; 0 for a tile without features.
 @property (nonatomic, assign) CGFloat featuresHeight;
+@property (nonatomic, assign) BOOL mainAreaGrows;
 @end
 
 @implementation HATileEntityCell
@@ -172,11 +173,11 @@
     // Long-press opens detail via the collection view's long-press gesture.
 }
 
-/// A tile with features and more rows than it needs: the main area takes the
-/// rest, so the features stay at the bottom.
+/// A tile that is taller than it needs to be: the main area takes the rest, so
+/// its content stays centered and the features stay at the bottom.
 - (void)updateMainArea {
     CGFloat area = [HATileEntityCell preferredHeight];
-    if (self.featuresHeight > 0) {
+    if (self.mainAreaGrows) {
         area = MAX(area, self.contentView.bounds.size.height - self.featuresHeight);
     }
     if (fabs(self.featuresTopConstraint.constant - area) < 0.5) return;
@@ -302,7 +303,8 @@ static UIColor *HAEntitylessButtonIconColor(NSDictionary *props) {
     self.scalesButtonIcon = isButton && !compact &&
         [configItem.customProperties[@"icon_height"] length] == 0;
     BOOL hasHeading = configItem.customProperties[@"headingIcon"] != nil;
-    self.featuresHeight = (compact || hasHeading) ? 0 :
+    self.mainAreaGrows = !compact && !hasHeading;
+    self.featuresHeight = !self.mainAreaGrows ? 0 :
         [HATileEntityCell preferredHeightForConfigItem:configItem] - [HATileEntityCell preferredHeight];
     [self setNeedsLayout];
 
