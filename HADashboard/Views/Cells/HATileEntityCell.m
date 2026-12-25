@@ -31,6 +31,10 @@
 @property (nonatomic, strong) UIStackView *featuresStack;
 @property (nonatomic, strong) NSArray<HATileFeatureView *> *featureViews;
 @property (nonatomic, strong) NSLayoutConstraint *featuresTopConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *iconCenterYConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *nameBottomConstraint;
+/// Height below the main area; 0 for a tile without features.
+@property (nonatomic, assign) CGFloat featuresHeight;
 @end
 
 @implementation HATileEntityCell
@@ -104,14 +108,16 @@
     // Pin to a fixed 72px top area so features below don't shift the content.
     CGFloat iconWidth = 32.0;
     CGFloat tileAreaCenterY = 72.0 / 2.0; // Center of the 72px tile content area
+    self.iconCenterYConstraint = [self.tileIconLabel.centerYAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:tileAreaCenterY];
+    self.nameBottomConstraint = [self.tileNameLabel.bottomAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:tileAreaCenterY - 1];
     self.tileStateTopConstraint = [self.tileStateLabel.topAnchor constraintEqualToAnchor:self.tileNameLabel.bottomAnchor constant:2];
     self.normalConstraints = @[
         [self.tileIconLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:12],
-        [self.tileIconLabel.centerYAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:tileAreaCenterY],
+        self.iconCenterYConstraint,
         [self.tileIconLabel.widthAnchor constraintEqualToConstant:iconWidth],
         [self.tileNameLabel.leadingAnchor constraintEqualToAnchor:self.tileIconLabel.trailingAnchor constant:10],
         [self.tileNameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.contentView.trailingAnchor constant:-padding],
-        [self.tileNameLabel.bottomAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:tileAreaCenterY - 1],
+        self.nameBottomConstraint,
         [self.tileStateLabel.leadingAnchor constraintEqualToAnchor:self.tileNameLabel.leadingAnchor],
         [self.tileStateLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.contentView.trailingAnchor constant:-padding],
         self.tileStateTopConstraint,
@@ -166,8 +172,22 @@
     // Long-press opens detail via the collection view's long-press gesture.
 }
 
+/// A tile with features and more rows than it needs: the main area takes the
+/// rest, so the features stay at the bottom.
+- (void)updateMainArea {
+    CGFloat area = [HATileEntityCell preferredHeight];
+    if (self.featuresHeight > 0) {
+        area = MAX(area, self.contentView.bounds.size.height - self.featuresHeight);
+    }
+    if (fabs(self.featuresTopConstraint.constant - area) < 0.5) return;
+    self.featuresTopConstraint.constant = area;
+    self.iconCenterYConstraint.constant = area / 2.0;
+    self.nameBottomConstraint.constant = area / 2.0 - 1;
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
+    [self updateMainArea];
     if (!self.scalesButtonIcon) return;
     // HA sizes the button icon at 40% of the card width, capped so the name
     // still fits below it.
@@ -281,6 +301,10 @@ static UIColor *HAEntitylessButtonIconColor(NSDictionary *props) {
     BOOL vertical = isButton || [configItem.customProperties[@"vertical"] boolValue];
     self.scalesButtonIcon = isButton && !compact &&
         [configItem.customProperties[@"icon_height"] length] == 0;
+    BOOL hasHeading = configItem.customProperties[@"headingIcon"] != nil;
+    self.featuresHeight = (compact || hasHeading) ? 0 :
+        [HATileEntityCell preferredHeightForConfigItem:configItem] - [HATileEntityCell preferredHeight];
+    [self setNeedsLayout];
 
     // Compact takes priority over vertical (both use the same stack)
     if (compact) {
