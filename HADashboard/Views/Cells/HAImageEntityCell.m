@@ -37,10 +37,13 @@
     self.stateLabel.hidden = YES;
 
     [self.imageTask cancel];
-    self.imageView.image = nil;
 
+    // The old picture stays until the new one has loaded, or the card would blink.
     NSString *picturePath = entity.attributes[@"entity_picture"];
-    if (![picturePath isKindOfClass:[NSString class]] || picturePath.length == 0) return;
+    if ([entity.state isEqualToString:@"unavailable"] || ![picturePath isKindOfClass:[NSString class]] || picturePath.length == 0) {
+        self.imageView.image = nil;
+        return;
+    }
 
     NSString *serverURL = [[HAAuthManager sharedManager] serverURL];
     if (!serverURL) return;
