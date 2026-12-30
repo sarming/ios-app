@@ -33,6 +33,9 @@
 
 #import <CommonCrypto/CommonDigest.h>
 #import <Security/SecRandom.h>
+#import <netinet/in.h>
+#import <netinet/tcp.h>
+#import <sys/socket.h>
 
 #if OS_OBJECT_USE_OBJC_RETAIN_RELEASE
 #define sr_dispatch_retain(x)
@@ -1544,6 +1547,24 @@ static const size_t SRFrameHeaderOverhead = 32;
     });
 }
 
+// A client that only listens never notices that the server is gone: nothing
+// arrives, as if nothing had changed. Home Assistant pings every 55 s, so probes
+// start only when those stay away.
+- (void)_enableTCPKeepAlive;
+{
+    NSData *handle = [_inputStream propertyForKey:(__bridge NSString *)kCFStreamPropertySocketNativeHandle];
+    CFSocketNativeHandle fd;
+    if (handle.length != sizeof(fd)) {
+        return;
+    }
+    [handle getBytes:&fd length:sizeof(fd)];
+
+    int on = 1;
+    int idleSeconds = 60;
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idleSeconds, sizeof(idleSeconds));
+}
+
 - (void)safeHandleEvent:(NSStreamEvent)eventCode stream:(NSStream *)aStream
 {
         switch (eventCode) {
@@ -1554,6 +1575,10 @@ static const size_t SRFrameHeaderOverhead = 32;
                 }
                 assert(_readBuffer);
                 
+                if (aStream == _inputStream) {
+                    [self _enableTCPKeepAlive];
+                }
+
                 // didConnect fires after certificate verification if we're using pinned certificates.
                 BOOL usingPinnedCerts = [[_urlRequest SR_SSLPinnedCertificates] count] > 0;
                 if ((!_secure || !usingPinnedCerts) && self.readyState == SR_CONNECTING && aStream == _inputStream) {
