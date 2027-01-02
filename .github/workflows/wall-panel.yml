@@ -2,7 +2,9 @@ name: Wall panel IPA
 
 # Compiles the iOS 9 executables from this branch and puts them into the
 # official IPA of the same version. The result has an ad-hoc signature, so it needs a
-# jailbreak with AppSync Unified.
+# jailbreak with AppSync Unified. The release `wall-panel-ipa` always holds the newest
+# build; on the iPad, Safari installs it from
+# itms-services://?action=download-manifest&url=https://github.com/sarming/ios-app/releases/download/wall-panel-ipa/manifest.plist
 
 on:
   push:
@@ -10,9 +12,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # for the release
 
 env:
+  RELEASE_TAG: wall-panel-ipa
   UPSTREAM: ha-dashboard/ios-app
   UPSTREAM_VERSION: v1.4.2
   STUBS_SHA256: 7b89a8882d60246b0ba53ed4a61363a0cbcad648e5b36874940bf4ee400c2dfc
@@ -76,3 +79,33 @@ jobs:
           name: HADashboard-wall-panel
           path: HADashboard-wall-panel.ipa
           if-no-files-found: error
+
+      - name: Write the manifest for Safari
+        run: |
+          python3 -I - "$RUNNER_TEMP/ipa/Payload/HA Dashboard.app/Info.plist" <<'EOF'
+          import os, plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              info = plistlib.load(f)
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['RELEASE_TAG']}"
+          manifest = {"items": [{
+              "assets": [{"kind": "software-package", "url": f"{base}/HADashboard-wall-panel.ipa"}],
+              "metadata": {
+                  "bundle-identifier": info["CFBundleIdentifier"],
+                  "bundle-version": info["CFBundleShortVersionString"],
+                  "kind": "software",
+                  "title": "HA Dash",
+              },
+          }]}
+          with open("manifest.plist", "wb") as f:
+              plistlib.dump(manifest, f)
+          EOF
+
+      - name: Replace the release
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          fi
+          gh release create "$RELEASE_TAG" HADashboard-wall-panel.ipa manifest.plist \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Wall panel" --notes "Newest build of the branch wall-panel, for a jailbroken iPad with AppSync Unified."
