@@ -3,8 +3,7 @@ name: Wall panel IPA
 # Compiles the iOS 9 executables from this branch and puts them into the
 # official IPA of the same version. The result has an ad-hoc signature, so it needs a
 # jailbreak with AppSync Unified. The release `wall-panel-ipa` always holds the newest
-# build; on the iPad, Safari installs it from
-# itms-services://?action=download-manifest&url=https://github.com/sarming/ios-app/releases/download/wall-panel-ipa/manifest.plist
+# build, for a download without a GitHub login.
 
 on:
   push:
@@ -80,32 +79,12 @@ jobs:
           path: HADashboard-wall-panel.ipa
           if-no-files-found: error
 
-      - name: Write the manifest for Safari
-        run: |
-          python3 -I - "$RUNNER_TEMP/ipa/Payload/HA Dashboard.app/Info.plist" <<'EOF'
-          import os, plistlib, sys
-          with open(sys.argv[1], "rb") as f:
-              info = plistlib.load(f)
-          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['RELEASE_TAG']}"
-          manifest = {"items": [{
-              "assets": [{"kind": "software-package", "url": f"{base}/HADashboard-wall-panel.ipa"}],
-              "metadata": {
-                  "bundle-identifier": info["CFBundleIdentifier"],
-                  "bundle-version": info["CFBundleShortVersionString"],
-                  "kind": "software",
-                  "title": "HA Dash",
-              },
-          }]}
-          with open("manifest.plist", "wb") as f:
-              plistlib.dump(manifest, f)
-          EOF
-
       - name: Replace the release
         run: |
           set -euo pipefail
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
           fi
-          gh release create "$RELEASE_TAG" HADashboard-wall-panel.ipa manifest.plist \
+          gh release create "$RELEASE_TAG" HADashboard-wall-panel.ipa \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Wall panel" --notes "Newest build of the branch wall-panel, for a jailbroken iPad with AppSync Unified."
