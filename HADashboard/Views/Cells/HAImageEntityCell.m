@@ -11,6 +11,18 @@
 
 @implementation HAImageEntityCell
 
+/// The last picture of each entity. A dashboard rebuild recycles the cells, and
+/// without it a card would be empty until its picture has loaded again.
++ (NSCache<NSString *, UIImage *> *)lastPictures {
+    static NSCache *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 10;
+    });
+    return cache;
+}
+
 - (void)setupSubviews {
     [super setupSubviews];
     self.stateLabel.hidden = YES;
@@ -45,6 +57,10 @@
         return;
     }
 
+    NSString *entityId = entity.entityId;
+    UIImage *lastPicture = entityId ? [[HAImageEntityCell lastPictures] objectForKey:entityId] : nil;
+    if (lastPicture) self.imageView.image = lastPicture;
+
     NSString *serverURL = [[HAAuthManager sharedManager] serverURL];
     if (!serverURL) return;
 
@@ -64,6 +80,7 @@
         if (!data) return;
         UIImage *img = [UIImage imageWithData:data];
         if (!img) return;
+        if (entityId) [[HAImageEntityCell lastPictures] setObject:img forKey:entityId];
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) s = weakSelf;
             if (s) s.imageView.image = img;
